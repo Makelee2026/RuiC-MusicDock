@@ -1,0 +1,117 @@
+# RuiC-MusicDock — GitHub Actions: build, test, and deploy the FastAPI service.
+#
+# This pipeline:
+#   1. Installs Python 3.12 + deps and runs the full test suite (the 46 cases).
+#   2. Boots the service and asserts /api/health is reachable.
+#   3. (Optional, container path) builds the Docker image.
+#   4. Optionally pushes the image to a registry so it can be deployed anywhere.
+#
+# The app is a single-user local tool with NO auth. If you enable the deploy
+# job, put the service behind a VPN / firewall / IP allowlist — do not expose
+# it to the open internet.
+
+name: Deploy MusicDock
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "musicdock/**"
+      - "web/**"
+      - "pyproject.toml"
+      - "Dockerfile"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MUSICDOCK_PORT: "8765"
+
+jobs:
+  # ---------------------------------------------------------------- tests + boot
+  test-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run test suite
+        run: pytest -q
+
+      - name: Boot service and verify /api/health
+        run: |
+          # Start in background, wait for health, then assert it responds.
+          MUSICDOCK_HOST=127.0.0.1 MUSICDOCK_PORT=8765 \
+            MUSICDOCK_HOME="$RUNNER_TEMP/.musicdock" \
+            musicdock serve --host 127.0.0.1 --port 8765 --no-open \
+            > "$RUNNER_TEMP/musicdock.log" 2>&1 &
+          SERVICE_PID=$!
+          for i in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:8765/api/health" >/dev/null; then
+              echo "Service is healthy after ${i} polls."
+              curl -fsS "http://127.0.0.1:8765/api/health"
+              break
+            fi
+            sleep 1
+            [ "$i" -eq 60 ] && { echo "Health check timed out."; cat "$RUNNER_TEMP/musicdock.log"; exit 1; }
+          done
+          kill "$SERVICE_PID" 2>/dev/null || true
+          echo "--- service log tail ---"
+          tail -n 40 "$RUNNER_TEMP/musicdock.log"
+
+  # ------------------------------------------------------- build docker image
+  build-image:
+    needs: test-and-verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t ruic-musicdock:latest .
+      - name: Smoke-test the image
+        run: |
+          docker run -d --name md -p 8765:8765 -e MUSICDOCK_HOST=0.0.0.0 ruic-musicdock:latest
+          sleep 5
+          docker logs --tail 20 md || true
+          curl -fsS "http://127.0.0.1:8765/api/health" && echo " -> image is healthy"
+          docker rm -f md >/dev/null
+
+  # ------------------------------------------------------------- optional deploy
+  # Push the built image to a registry so it can be deployed to a host.
+  # Enable the "secrets" below and this job becomes active.
+  deploy:
+    if: github.event_name == 'push' && vars.ENABLE_DEPLOY == 'true'
+    needs: [test-and-verify, build-image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.DOCKER_REGISTRY || 'ghcr.io' }}
+          username: ${{ vars.DOCKER_REGISTRY && secrets.DOCKER_USER || github.actor }}
+          password: ${{ vars.DOCKER_REGISTRY && secrets.DOCKER_PASSWORD || secrets.GITHUB_TOKEN }}
+      - name: Push image
+        run: |
+          TAG=latest
+          [ -n "${GITHUB_REF_NAME}" ] && [ "$GITHUB_REF_NAME" != "main" ] && TAG="${GITHUB_SHA:0:7}"
+          docker tag ruic-musicdock:latest "${{ vars.DOCKER_REGISTRY || 'ghcr.io' }}/ruic-musicdock:${TAG}"
+          docker push "${{ vars.DOCKER_REGISTRY || 'ghcr.io' }}/ruic-musicdock:${TAG}"
+      - name: Show next steps
+        run: |
+          echo "Image pushed. To run it on a host:"
+          echo "  docker run -d -p 8765:8765 -e MUSICDOCK_HOST=0.0.0.0 \\"
+          echo "    -v musicdock-data:/data <registry>/ruic-musicdock:latest"
