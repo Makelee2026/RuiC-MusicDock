@@ -8,6 +8,12 @@
   <meta name="description" content="多音源音乐搜索与无损下载工作台，本地优先，无需登录。">
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <meta name="theme-color" content="#121613">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="音乐坞">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
 </head>
 <body>
   <canvas id="ambient" aria-hidden="true"></canvas>
@@ -283,5 +289,12 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script src="/static/app.js" defer></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
