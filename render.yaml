@@ -1,0 +1,17 @@
+# Render Blueprint - one-click deploy MusicDock to the cloud.
+# https://dashboard.render.com/blueprints
+services:
+  - type: web
+    name: musicdock
+    runtime: docker
+    plan: free
+    region: singapore          # closest to mainland China for better source reachability
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: MUSICDOCK_HOST
+        value: 0.0.0.0
+      - key: MUSICDOCK_MIRRORS
+        value: "1"
+      - key: MUSICDOCK_TOKEN
+        generateValue: true    # Render auto-generates a secret; use it as ?token= or Authorization header
