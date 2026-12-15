@@ -1,17 +1,20 @@
-# Render Blueprint - one-click deploy MusicDock to the cloud.
-# https://dashboard.render.com/blueprints
+# Render Blueprint - one-click deploy MusicDock to the cloud (free plan).
+# In the Render Dashboard: New > Blueprint > Connect this repo > Deploy Blueprint.
 services:
   - type: web
     name: musicdock
-    runtime: docker
+    runtime: python
     plan: free
-    region: singapore          # closest to mainland China for better source reachability
-    dockerfilePath: ./Dockerfile
+    region: singapore          # closest region to mainland China
+    buildCommand: pip install .
+    startCommand: musicdock serve --host 0.0.0.0 --port $PORT --no-open
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
       - key: MUSICDOCK_HOST
         value: 0.0.0.0
       - key: MUSICDOCK_MIRRORS
         value: "1"
       - key: MUSICDOCK_TOKEN
-        generateValue: true    # Render auto-generates a secret; use it as ?token= or Authorization header
+        generateValue: true    # Render generates a secret; use it as ?token= or Authorization: Bearer
