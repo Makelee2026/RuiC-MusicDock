@@ -172,9 +172,24 @@ function toast(title, message = "", kind = "info", timeout = 4200) {
   }, timeout);
 }
 
+// Cloud auth token: captured from ?token= on first load, persisted locally,
+// and injected into every API request. No effect for local (no-token) use.
+(function captureToken() {
+  try {
+    const fromUrl = new URLSearchParams(location.search).get("token");
+    if (fromUrl) localStorage.setItem("musicdock_token", fromUrl);
+  } catch (_) {}
+})();
+function authToken() {
+  try { return localStorage.getItem("musicdock_token") || ""; } catch (_) { return ""; }
+}
+
 async function api(path, options = {}) {
+  const token = authToken();
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (token) headers["Authorization"] = "Bearer " + token;
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers,
     ...options,
   });
   let payload = {};
@@ -1257,7 +1272,8 @@ async function handleLibraryAction(event) {
   }
   if (button.dataset.lib === "cover") {
     try {
-      const response = await fetch(`/api/library/${id}/cover`);
+      const _tk = authToken();
+      const response = await fetch(`/api/library/${id}/cover`, _tk ? { headers: { Authorization: "Bearer " + _tk } } : {});
       if (!response.ok) {
         let detail = "这首没有可用封面";
         try {
