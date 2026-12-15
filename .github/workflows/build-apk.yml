@@ -1,0 +1,76 @@
+# Build a WebView-wrapper APK that points at the cloud-hosted MusicDock.
+# Uses GitHub Actions' preinstalled JDK + Android SDK + Gradle - nothing needed locally.
+name: Build MusicDock APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Cloud URL of MusicDock. If the backend needs a token, append it: https://your-app.onrender.com/?token=YOUR_TOKEN'
+        required: true
+        type: string
+      app_name:
+        description: 'App name shown on phone'
+        required: false
+        default: '音乐坞'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform + build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Inject cloud URL into WebView app
+        working-directory: android
+        env:
+          APP_URL: ${{ inputs.app_url }}
+          APP_NAME: ${{ inputs.app_name }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          url = os.environ["APP_URL"].strip()
+          name = os.environ.get("APP_NAME", "音乐坞").strip()
+          assert url.startswith("https://"), "APP_URL must be https://"
+          base = pathlib.Path("app/src/main")
+          cfg = base / "res/values/strings.xml"
+          s = cfg.read_text(encoding="utf-8")
+          esc = lambda x: x.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "\\'")
+          s = s.replace("__APP_URL__", esc(url)).replace("__APP_NAME__", esc(name))
+          cfg.write_text(s, encoding="utf-8")
+          print("Injected URL:", url)
+          PY
+
+      - name: Build debug APK (no wrapper needed)
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MusicDock.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicDock-APK
+          path: MusicDock.apk
+          retention-days: 90
