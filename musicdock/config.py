@@ -35,6 +35,10 @@ HOST = os.getenv("MUSICDOCK_HOST", "127.0.0.1")
 PORT = int(os.getenv("MUSICDOCK_PORT", "8765"))
 MIRRORS_ENABLED = os.getenv("MUSICDOCK_MIRRORS", "1") not in {"0", "false", "False"}
 
+# Optional shared-token auth for cloud deployments. Empty = no auth (local default).
+# When set, every request must carry ?token=<value> or Authorization: Bearer <value>.
+ACCESS_TOKEN = os.getenv("MUSICDOCK_TOKEN", "").strip()
+
 # 单次搜索每个音源最多返回多少条；也会被请求参数限制。
 SEARCH_LIMIT = 12
 SEARCH_TIMEOUT = 12.0
