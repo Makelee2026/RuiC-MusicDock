@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .config import APP_CN, APP_NAME, MUSIC_DIR, ensure_dirs
+from .config import ACCESS_TOKEN, APP_CN, APP_NAME, MUSIC_DIR, ensure_dirs
 from .cover import cover_extension, cover_mime, fetch_image
 from .download import DownloadManager
 from .http import make_client
@@ -108,6 +108,32 @@ def create_app() -> FastAPI:
     )
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+    # Optional shared-token auth (only active when MUSICDOCK_TOKEN is set).
+    # Health endpoint stays open for platform health checks; the shell page too,
+    # so the frontend can read ?token= and persist it before calling APIs.
+    if ACCESS_TOKEN:
+        from starlette.middleware.base import BaseHTTPMiddleware
+
+        class TokenAuthMiddleware(BaseHTTPMiddleware):
+            async def dispatch(self, request: Request, call_next):
+                path = request.url.path
+                if path == "/api/health" or not path.startswith("/api/"):
+                    return await call_next(request)
+                supplied = request.query_params.get("token")
+                if not supplied:
+                    auth = request.headers.get("authorization", "")
+                    if auth.lower().startswith("bearer "):
+                        supplied = auth[7:].strip()
+                if supplied != ACCESS_TOKEN:
+                    return Response(
+                        content='{"detail":"invalid or missing token"}',
+                        status_code=401,
+                        media_type="application/json",
+                    )
+                return await call_next(request)
+
+        app.add_middleware(TokenAuthMiddleware)
 
     @app.get("/", include_in_schema=False)
     async def index():
